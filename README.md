@@ -1,32 +1,32 @@
 # SQL Query & Index Advisor
 
-Інструмент приймає SQL-запит + підключення до PostgreSQL або SQLite, виконує `EXPLAIN ANALYZE`, розбирає план, підсвічує вузькі місця й генерує готовий `CREATE INDEX`. Є **CLI** і **веб-UI** (FastAPI + один HTML-файл без білду).
+A tool that takes a SQL query and a connection to PostgreSQL or SQLite, runs `EXPLAIN ANALYZE`, parses the execution plan, highlights bottlenecks, and generates ready-to-run `CREATE INDEX` statements. It ships with a **CLI** and a **web UI** (FastAPI + a single HTML file, no build step).
 
-## Що вміє
+## Features
 
-| Детектор | Умова | Рекомендація |
+| Detector | Condition | Recommendation |
 |---|---|---|
-| **Seq Scan** | багато прочитаних рядків, селективність фільтра ≤ 20 % | індекс: equality-колонки → одна range-колонка |
-| **Sort** | external merge (spill на диск), top-N heapsort, або ≥ 15 % часу | індекс у порядку `ORDER BY` (+ equality-фільтр попереду), Sort зникає |
-| **Hash/Merge Join / Nested Loop** | Seq Scan однієї зі сторін join за ключем | індекс на join-ключ |
-| **Hash spill** | `Hash Batches > 1` | підняти `work_mem` |
-| **Хибна оцінка рядків** | actual/plan ≥ 50× | `ANALYZE` / extended statistics |
+| **Seq Scan** | many rows read, filter selectivity ≤ 20% | index: equality columns first, then one range column |
+| **Sort** | external merge (disk spill), top-N heapsort, or ≥ 15% of query time | index matching the `ORDER BY` (with equality filter columns in front), so the Sort node disappears |
+| **Hash/Merge Join / Nested Loop** | one side of the join is read with a Seq Scan on the join key | index on the join key |
+| **Hash spill** | `Hash Batches > 1` | raise `work_mem` |
+| **Row misestimate** | actual/plan ≥ 50× | `ANALYZE` / extended statistics |
 
-Додатково:
-- **Не пропонує зайвого**: враховує існуючі індекси (`pg_index`), прибирає префікс-дублікати (`(status)` поглинається `(status, created_at DESC)`), ігнорує маленькі таблиці (`--min-rows`).
-- **`--verify`**: створює запропоновані індекси *всередині транзакції*, перезапускає запит і робить `ROLLBACK` — показує реальне «до/після» без змін у БД.
-- **Безпека**: один statement; за замовчуванням read-only транзакція; `INSERT/UPDATE/DELETE` лише з `--allow-dml` і завжди відкочуються; `statement_timeout` 60 с.
-- Час вузлів рахується як *exclusive* (мінус діти), коректно для `loops` та паралельних воркерів (`Gather`).
+Also:
+- **No noise**: respects existing indexes (`pg_index`), removes prefix duplicates (`(status)` is absorbed by `(status, created_at DESC)`), ignores small tables (`--min-rows`).
+- **`--verify`**: creates the suggested indexes *inside a transaction*, re-runs the query, then does `ROLLBACK` — shows a real before/after without changing your database.
+- **Safety**: single statement only; read-only transaction by default; `INSERT/UPDATE/DELETE` only with `--allow-dml` and always rolled back; 60 s `statement_timeout`.
+- Node time is computed as *exclusive* time (minus children), correct for `loops` and parallel workers (`Gather`).
 
-> SQLite не має `EXPLAIN ANALYZE`: використовується `EXPLAIN QUERY PLAN` + аналіз тексту запиту + реальний замір часу.
+> SQLite has no `EXPLAIN ANALYZE`: the tool uses `EXPLAIN QUERY PLAN`, query-text analysis, and a real timing measurement instead.
 
-## Швидкий старт (PostgreSQL, 1.2M рядків)
+## Quick start (PostgreSQL, 1.2M rows)
 
 ```bash
 docker compose up -d --build        # db (seed: 200k users, 5k products, 1M orders) + app
-open http://localhost:8000          # веб-UI
+open http://localhost:8000          # web UI
 ```
-Перший старт БД заливає дані ~30–60 с (`docker compose logs -f db`). Перескидати: `docker compose down -v`.
+The first start seeds the data in ~30–60 s (`docker compose logs -f db`). To reseed: `docker compose down -v`.
 
 ## CLI
 
@@ -36,13 +36,13 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -r requirement
 python -m advisor --verify "SELECT id FROM orders WHERE status='refunded' AND created_at > now() - interval '90 days'"
 python -m advisor --dsn sqlite:///demo.db -f query.sql --json
 ```
-Опції: `--dsn` (або `DATABASE_URL`), `--verify`, `--allow-dml`, `--min-rows`, `--json`, `-f FILE`.
+Options: `--dsn` (or `DATABASE_URL`), `--verify`, `--allow-dml`, `--min-rows`, `--json`, `-f FILE`.
 
-SQLite-демо: `python seed/seed_sqlite.py demo.db` (500k замовлень).
+SQLite demo: `python seed/seed_sqlite.py demo.db` (500k orders).
 
-Локальний веб-UI без Docker: `uvicorn advisor.api:app --reload`.
+Web UI without Docker: `uvicorn advisor.api:app --reload`.
 
-## Приклад
+## Example
 
 ```
 Bottlenecks
@@ -53,28 +53,28 @@ Suggested indexes
 Verification: 118 ms → 2.1 ms
 ```
 
-## Структура
+## Project structure
 
 ```
-advisor/plan.py            модель вузла плану + парсер EXPLAIN JSON (exclusive time, loops, Gather)
-advisor/analyzer.py        детектори, витяг колонок з Filter/Cond, генератор індексів
-advisor/pg.py              EXPLAIN ANALYZE, каталог індексів, verify у транзакції
-advisor/sqlite_backend.py  EXPLAIN QUERY PLAN + евристики
-advisor/api.py, cli.py     FastAPI та CLI;  static/index.html — UI
+advisor/plan.py            plan node model + EXPLAIN JSON parser (exclusive time, loops, Gather)
+advisor/analyzer.py        detectors, column extraction from Filter/Cond, index generator
+advisor/pg.py              EXPLAIN ANALYZE, index catalog lookup, in-transaction verify
+advisor/sqlite_backend.py  EXPLAIN QUERY PLAN + heuristics
+advisor/api.py, cli.py     FastAPI and CLI;  static/index.html — UI
 seed/                      01_seed.sql (PG), seed_sqlite.py
-tests/                     pytest (фікстури плану + SQLite end-to-end)
+tests/                     pytest (plan fixtures + SQLite end-to-end)
 ```
 
-## Безпека
+## Security
 
-Інструмент виконує запити, які ви йому даєте, і приймає DSN з UI. Запускайте локально (compose слухає лише `127.0.0.1`); для спільного доступу задайте `ALLOW_CUSTOM_DSN=0` і використовуйте окрему read-only роль у `DATABASE_URL`.
+The tool executes the queries you give it and accepts a DSN from the UI. Run it locally (compose binds to `127.0.0.1` only); for shared access set `ALLOW_CUSTOM_DSN=0` and use a dedicated read-only role in `DATABASE_URL`.
 
-## Обмеження
+## Limitations
 
-- Витяг колонок — regex по тексту `Filter`/`Cond`, а не повний SQL-парсер; вирази (`lower(email)`), `LIKE`, `<>` пропускаються (потрібні expression/partial-індекси).
-- Рекомендація — відправна точка: перевіряйте `--verify` і вартість запису/місця під індекс.
+- Column extraction is regex-based over the `Filter`/`Cond` text, not a full SQL parser; expressions (`lower(email)`), `LIKE`, and `<>` are skipped (they need expression/partial indexes).
+- Recommendations are a starting point: check them with `--verify` and weigh the write overhead and disk cost of each index.
 
-## Тести
+## Tests
 
 ```bash
 pytest -q
