@@ -23,3 +23,6 @@ include = ["advisor*"]
 
 [tool.setuptools.package-data]
 advisor = ["static/*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
