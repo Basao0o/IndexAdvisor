@@ -8,10 +8,14 @@ import time
 import urllib.request
 
 
-def _free_port() -> int:
+def _free_port(preferred: int = 18765) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        try:
+            s.bind(("127.0.0.1", preferred))
+            return preferred
+        except OSError:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
 
 
 def _wait_ready(url: str, timeout: float = 5.0) -> None:
