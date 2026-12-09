@@ -104,3 +104,8 @@ docker compose up -d db                     # PostgreSQL integration tests (they
 TEST_DATABASE_URL=postgresql://advisor:advisor@localhost:5433/shop pytest -v
 ```
 GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs everything against a real PostgreSQL 16 service container.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+

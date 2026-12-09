@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import random
 import sqlite3
+import sys
 import threading
 import webbrowser
 from datetime import datetime, timedelta
@@ -51,6 +52,10 @@ def create_demo_db(path: str, n_orders: int = 300_000) -> str:
 
 def ensure_demo_db(path: str = "demo.db", n_orders: int = 300_000) -> str:
     """Return a sqlite DSN for ``path``, creating the demo database if it does not exist yet."""
+    if path == "demo.db" and getattr(sys, "frozen", False):
+        app_dir = os.path.expanduser("~/Library/Application Support/SQL Query & Index Advisor")
+        os.makedirs(app_dir, exist_ok=True)
+        path = os.path.join(app_dir, "demo.db")
     if not os.path.exists(path):
         print(f"Creating demo database {path} ({n_orders:,} orders)…")
         return create_demo_db(path, n_orders)
