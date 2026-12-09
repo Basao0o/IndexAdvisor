@@ -1,12 +1,13 @@
 """SQLite backend: EXPLAIN QUERY PLAN + SQL-text heuristics (SQLite has no EXPLAIN ANALYZE)."""
 from __future__ import annotations
 
-import itertools
+import os
 import re
 import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from .errors import QueryError
 from .analyzer import ExistingIndexes, Finding, IndexSuggestion, _STR_RE, finalize, _fmt_rows
 from .plan import PlanNode
 
@@ -20,6 +21,35 @@ _ORDER_RE = re.compile(r"\bORDER\s+BY\s+(.*?)(?=\bLIMIT\b|$)", re.I | re.S)
 def _db_path(dsn: str) -> str:
     p = re.sub(r"^sqlite:(///)?", "", dsn)
     return p or ":memory:"
+
+
+def _connect(dsn: str) -> sqlite3.Connection:
+    path = _db_path(dsn)
+    if path != ":memory:" and not os.path.exists(path):
+        raise QueryError(f"SQLite file not found: {path}")
+    return sqlite3.connect(path, isolation_level=None)
+
+
+def schema(dsn: str) -> Dict[str, Any]:
+    conn = _connect(dsn)
+    try:
+        tables = []
+        for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
+                                 "ORDER BY name").fetchall():
+            info = conn.execute(f'PRAGMA table_info("{t}")').fetchall()
+            idxs = []
+            for idx in conn.execute(f'PRAGMA index_list("{t}")').fetchall():
+                cols = [r[2] for r in conn.execute(f'PRAGMA index_info("{idx[1]}")').fetchall() if r[2]]
+                idxs.append({"name": idx[1], "columns": ", ".join(cols), "unique": bool(idx[2])})
+            tables.append({
+                "name": t,
+                "rows": conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0],
+                "columns": [{"name": r[1], "type": r[2] or "", "pk": bool(r[5])} for r in info],
+                "indexes": idxs,
+            })
+        return {"dialect": "sqlite", "tables": tables}
+    finally:
+        conn.close()
 
 
 def _schema(conn: sqlite3.Connection) -> Tuple[Dict[str, List[str]], ExistingIndexes]:
@@ -99,8 +129,7 @@ def _build_tree(rows: List[Tuple[int, int, int, str]]) -> PlanNode:
 
 def analyze(dsn: str, sql: str, verify: bool = False, allow_dml: bool = False,
             min_rows: int = 10_000) -> Dict[str, Any]:
-    path = _db_path(dsn)
-    conn = sqlite3.connect(path, isolation_level=None)
+    conn = _connect(dsn)
     try:
         conn.execute("PRAGMA query_only = ON")
         schema, existing = _schema(conn)

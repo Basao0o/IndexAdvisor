@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-index-advisor"
+version = "0.1.0"
+description = "SQL Query & Index Advisor for PostgreSQL and SQLite"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "psycopg[binary]>=3.1",
+    "pywebview>=5.0",
+]
+
+[project.scripts]
+advisor = "advisor.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["advisor*"]
+
+[tool.setuptools.package-data]
+advisor = ["static/*.html"]

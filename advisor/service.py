@@ -5,10 +5,7 @@ import re
 from typing import Any, Dict
 
 from . import pg, sqlite_backend
-
-
-class QueryError(ValueError):
-    pass
+from .errors import QueryError, friendly_error  # noqa: F401  (re-exported)
 
 
 def detect_dialect(dsn: str) -> str:
@@ -42,3 +39,8 @@ def analyze_query(dsn: str, sql: str, verify: bool = False, allow_dml: bool = Fa
     sql = validate_sql(sql, allow_dml and dialect == "postgresql")
     backend = pg if dialect == "postgresql" else sqlite_backend
     return backend.analyze(dsn, sql, verify=verify, allow_dml=allow_dml, min_rows=min_rows)
+
+
+def get_schema(dsn: str) -> Dict[str, Any]:
+    dialect = detect_dialect(dsn)
+    return (pg if dialect == "postgresql" else sqlite_backend).schema(dsn)

@@ -1,6 +1,7 @@
 """PostgreSQL backend: EXPLAIN ANALYZE, catalog lookups and in-transaction index verification."""
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List
 
 import psycopg
@@ -88,3 +89,42 @@ def analyze(dsn: str, sql: str, verify: bool = False, allow_dml: bool = False,
         "suggestions": [s.to_dict() for s in suggestions],
         "verification": verification,
     }
+
+
+_SCHEMA_COLS_SQL = """
+SELECT c.relname, GREATEST(c.reltuples, 0)::bigint, a.attname, format_type(a.atttypid, a.atttypmod)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+WHERE c.relkind IN ('r', 'p') AND n.nspname = ANY (current_schemas(false))
+ORDER BY c.relname, a.attnum
+"""
+_SCHEMA_IDX_SQL = """
+SELECT tablename, indexname, indexdef FROM pg_indexes
+WHERE schemaname = ANY (current_schemas(false)) ORDER BY tablename, indexname
+"""
+
+
+def schema(dsn: str) -> Dict[str, Any]:
+    """Tables, columns, approximate row counts (reltuples) and indexes for the schema browser."""
+    tables: Dict[str, Dict[str, Any]] = {}
+    with psycopg.connect(dsn, connect_timeout=5) as conn:
+        conn.read_only = True
+        with conn.cursor() as cur:
+            cur.execute(_SCHEMA_COLS_SQL)
+            for rel, rows, col, typ in cur.fetchall():
+                t = tables.setdefault(rel, {"name": rel, "rows": int(rows), "columns": [], "indexes": []})
+                t["columns"].append({"name": col, "type": typ, "pk": False})
+            cur.execute(_SCHEMA_IDX_SQL)
+            for rel, name, definition in cur.fetchall():
+                m = re.search(r"USING \w+ \((.*?)\)(?: WHERE .*)?$", definition)
+                cols = m.group(1) if m else ""
+                if rel in tables:
+                    tables[rel]["indexes"].append({"name": name, "columns": cols,
+                                                   "unique": " UNIQUE " in definition})
+                    if name.endswith("_pkey"):
+                        for c in tables[rel]["columns"]:
+                            if c["name"] in [x.strip() for x in cols.split(",")]:
+                                c["pk"] = True
+        conn.rollback()
+    return {"dialect": "postgresql", "tables": list(tables.values())}

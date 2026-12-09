@@ -18,9 +18,32 @@ Also:
 - **Safety**: single statement only; read-only transaction by default; `INSERT/UPDATE/DELETE` only with `--allow-dml` and always rolled back; 60 s `statement_timeout`.
 - Node time is computed as *exclusive* time (minus children), correct for `loops` and parallel workers (`Gather`).
 
+Usability:
+- **Schema browser** (web UI sidebar): tables, columns, approximate row counts and existing indexes; click to insert names into the query.
+- **"Why is this slow?"** on every finding: plain-language explanation, how to fix it and the trade-offs.
+- **Actionable errors**: e.g. "Cannot connect to localhost:5433. Is PostgreSQL running?" or "no such table: orders — check the schema panel"; credentials are never echoed.
+
 > SQLite has no `EXPLAIN ANALYZE`: the tool uses `EXPLAIN QUERY PLAN`, query-text analysis, and a real timing measurement instead.
 
-## Quick start (PostgreSQL, 1.2M rows)
+## Run without Docker (30-second start)
+
+The easiest way on macOS/Linux (creates `.venv`, installs dependencies, builds a 300k-row SQLite `demo.db` if no PostgreSQL is running, and opens the **native desktop window**):
+
+```bash
+./run.sh
+```
+
+Or manually in your Python environment:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install .
+advisor                         # opens the native desktop UI (auto-uses local PG or creates demo.db)
+advisor desktop --dsn sqlite:///my.db
+advisor web                     # optional browser UI
+advisor demo                    # prints two analyzed queries with before/after timings in CLI
+```
+
+## Quick start with Docker (PostgreSQL, 1.2M rows)
 
 ```bash
 docker compose up -d --build        # db (seed: 200k users, 5k products, 1M orders) + app
@@ -31,8 +54,6 @@ The first start seeds the data in ~30–60 s (`docker compose logs -f db`). To r
 ## CLI
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-
 python -m advisor --verify "SELECT id FROM orders WHERE status='refunded' AND created_at > now() - interval '90 days'"
 python -m advisor --dsn sqlite:///demo.db -f query.sql --json
 ```
@@ -40,7 +61,7 @@ Options: `--dsn` (or `DATABASE_URL`), `--verify`, `--allow-dml`, `--min-rows`, `
 
 SQLite demo: `python seed/seed_sqlite.py demo.db` (500k orders).
 
-Web UI without Docker: `uvicorn advisor.api:app --reload`.
+Web UI directly with Uvicorn: `uvicorn advisor.api:app --reload`.
 
 ## Example
 
@@ -77,5 +98,9 @@ The tool executes the queries you give it and accepts a DSN from the UI. Run it 
 ## Tests
 
 ```bash
-pytest -q
+pytest -q                                   # unit + SQLite + API tests (PostgreSQL tests are skipped)
+
+docker compose up -d db                     # PostgreSQL integration tests (they create/drop their own table)
+TEST_DATABASE_URL=postgresql://advisor:advisor@localhost:5433/shop pytest -v
 ```
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs everything against a real PostgreSQL 16 service container.

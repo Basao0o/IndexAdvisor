@@ -59,7 +59,55 @@ class Finding:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["suggestion"] = self.suggestion.to_dict() if self.suggestion else None
+        d["help"] = HELP.get(self.kind)
         return d
+
+
+# Plain-language explanations shown next to each finding ("Why is this slow?").
+HELP: Dict[str, Dict[str, str]] = {
+    "seq_scan": {
+        "what": "A sequential scan reads every row of the table and throws away the ones that do not match the WHERE clause.",
+        "why": "Cost grows linearly with table size: a query that needs 0.5% of the rows still pays for 100% of them.",
+        "fix": "An index on the filtered columns lets the database jump straight to the matching rows.",
+        "tradeoff": "Each index uses disk space and makes INSERT/UPDATE/DELETE a bit slower. Index only columns you filter on often.",
+    },
+    "full_scan": {
+        "what": "The query reads the whole table and returns (almost) all of it.",
+        "why": "That is inherently proportional to the table size; no index can skip work that is actually needed.",
+        "fix": "Add a WHERE or LIMIT, select fewer columns, or pre-aggregate the data (materialized view / summary table).",
+        "tradeoff": "Summary tables must be kept up to date.",
+    },
+    "low_selectivity": {
+        "what": "The filter keeps a large share of the table.",
+        "why": "Reading a big fraction of the table through an index is slower than a straight sequential scan, so the planner is right.",
+        "fix": "Usually nothing. If the query is still slow, look at other nodes in the plan.",
+        "tradeoff": "-",
+    },
+    "sort": {
+        "what": "The database collects rows and sorts them to satisfy ORDER BY (or a merge join / DISTINCT).",
+        "why": "Sorting is O(n log n) and must finish before the first row can be returned. When the data does not fit in work_mem it spills to disk, which is much slower.",
+        "fix": "An index whose columns match the ORDER BY returns rows already sorted, so the Sort step disappears (and LIMIT can stop early).",
+        "tradeoff": "A composite index is only useful for queries with the same leading columns and sort direction.",
+    },
+    "join": {
+        "what": "One side of the join is read with a sequential scan to find matching rows by the join key.",
+        "why": "Without an index on the join key the database must hash or scan the whole table instead of looking up only the rows it needs.",
+        "fix": "Index the join column (foreign keys are not indexed automatically in PostgreSQL).",
+        "tradeoff": "For joins that really touch most of the table a hash join without an index is fine; use verify to check.",
+    },
+    "hash_spill": {
+        "what": "The in-memory hash table for a hash join did not fit into work_mem, so it was split into batches written to disk.",
+        "why": "Extra disk I/O makes the join several times slower.",
+        "fix": "Raise work_mem for the session (SET work_mem = '64MB') or make the hashed side smaller with a more selective filter.",
+        "tradeoff": "work_mem is allocated per sort/hash node per connection; do not raise it globally without care.",
+    },
+    "misestimate": {
+        "what": "The planner's row estimate is far from the real row count.",
+        "why": "Plans are chosen from estimates; a wrong estimate can pick a nested loop where a hash join is better or vice versa.",
+        "fix": "Run ANALYZE on the table, increase the column statistics target, or create extended statistics for correlated columns.",
+        "tradeoff": "More statistics make ANALYZE and planning slightly slower.",
+    },
+}
 
 
 def quote_ident(name: str) -> str:

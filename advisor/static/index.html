@@ -9,8 +9,12 @@
           --crit:#ff5c5c; --warn:#ffb020; --info:#4cc2ff; --ok:#3ddc97; --acc:#7c8cff; }
   * { box-sizing:border-box }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif }
-  main { max-width:1100px; margin:0 auto; padding:24px 16px 64px }
+  .layout { display:grid; grid-template-columns:270px minmax(0,1fr); min-height:100vh }
+  aside { border-right:1px solid var(--line); padding:16px 12px; background:#0c0f15; position:sticky; top:0; height:100vh; overflow:auto }
+  main { max-width:1000px; width:100%; padding:24px 20px 64px; margin:0 auto }
+  @media (max-width:800px) { .layout { grid-template-columns:1fr } aside { position:static; height:auto; max-height:260px } }
   h1 { font-size:22px; margin:0 0 4px } h2 { font-size:15px; margin:28px 0 10px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim) }
+  aside h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); display:flex; justify-content:space-between; align-items:center }
   .sub { color:var(--dim); margin-bottom:20px }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px }
   label { display:block; color:var(--dim); font-size:12px; margin-bottom:4px }
@@ -23,12 +27,15 @@
   button:disabled { opacity:.5; cursor:wait } button.ghost { background:transparent; border:1px solid var(--line); color:var(--dim); padding:4px 10px; font-weight:400 }
   .chk { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:13px; flex:0 0 auto !important }
   .examples { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px }
+  .hint { color:var(--dim); font-size:12px; margin-top:8px }
   .cards { display:flex; gap:12px; flex-wrap:wrap } .card { flex:1; min-width:130px } .card b { display:block; font-size:22px }
   .card span { color:var(--dim); font-size:12px }
   .finding { border-left:4px solid var(--info); margin-bottom:10px } .finding.critical { border-color:var(--crit) } .finding.warning { border-color:var(--warn) }
   .badge { font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; margin-right:6px; text-transform:uppercase; color:#000; background:var(--info) }
   .badge.critical { background:var(--crit) } .badge.warning { background:var(--warn) }
   .finding p { margin:6px 0 0; color:var(--dim) }
+  details.help { margin-top:8px } details.help summary { cursor:pointer; color:var(--acc); font-size:13px }
+  details.help dl { margin:8px 0 0; font-size:13px } details.help dt { font-weight:600; color:var(--fg); margin-top:6px } details.help dd { margin:0; color:var(--dim) }
   pre.sql { background:#0b0e14; border:1px solid var(--line); border-radius:6px; padding:10px; margin:8px 0 0; overflow:auto; color:var(--ok); font:13px ui-monospace,Menlo,monospace }
   .sugg .why { color:var(--dim); font-size:12px; margin-top:4px }
   ul.tree { list-style:none; margin:0; padding-left:20px; border-left:1px dashed var(--line) } ul.tree.root { padding:0; border:0 }
@@ -37,18 +44,33 @@
   .bar { height:5px; background:#0b0e14; border-radius:3px; margin:3px 0; max-width:420px } .bar i { display:block; height:100%; border-radius:3px; background:var(--ok) }
   .hot .t { color:var(--crit) } .warm .t { color:var(--warn) } .hot .bar i { background:var(--crit) } .warm .bar i { background:var(--warn) }
   .det { color:var(--dim); font:12px ui-monospace,Menlo,monospace; margin-left:2px } .det b { color:#b7bfd0; font-weight:500 }
-  .ver { border-color:var(--ok) } .err { border-color:var(--crit); color:var(--crit); white-space:pre-wrap }
-  .hidden { display:none }
+  .ver { border-color:var(--ok) } .err { border-color:var(--crit); color:#ffb4b4; white-space:pre-wrap }
+  /* schema browser */
+  #schema details { margin-bottom:4px } #schema summary { cursor:pointer; padding:3px 4px; border-radius:4px; display:flex; justify-content:space-between; gap:6px }
+  #schema summary:hover { background:#161b25 } #schema .tn { font-weight:600; cursor:pointer } #schema .cnt { color:var(--dim); font-size:12px }
+  #schema ul { list-style:none; margin:2px 0 6px 12px; padding:0 } #schema li { display:flex; justify-content:space-between; gap:6px; padding:1px 4px; border-radius:4px; cursor:pointer; font:12px ui-monospace,Menlo,monospace }
+  #schema li:hover { background:#1b2130 } #schema li .ty { color:var(--dim) } #schema .pk { color:var(--warn) }
+  #schema .idx { color:var(--ok); font:11px ui-monospace,Menlo,monospace; margin:2px 4px; cursor:default }
+  #schema .none { color:var(--dim); font-size:11px; margin:2px 4px } #schema .msg { color:var(--dim); font-size:12px }
+  #schema .msg.bad { color:#ffb4b4 }
+  #filter { margin-bottom:8px; padding:5px 8px }
 </style>
 </head>
 <body>
+<div class="layout">
+<aside>
+  <h3>Schema <button class="ghost" id="refresh" title="Reload schema">↻</button></h3>
+  <input type="text" id="filter" placeholder="Filter tables / columns…">
+  <div id="schema"><div class="msg">Loading…</div></div>
+  <div class="hint">Click a table or column to insert it into the query.</div>
+</aside>
 <main>
   <h1>SQL Query &amp; Index Advisor</h1>
   <div class="sub">Runs <code>EXPLAIN ANALYZE</code>, highlights bottlenecks and generates the <code>CREATE INDEX</code> that fixes them.</div>
 
   <div class="panel">
     <div class="examples" id="examples"></div>
-    <label for="sql">SQL query (single statement)</label>
+    <label for="sql">SQL query (single statement) — Ctrl/⌘+Enter to run</label>
     <textarea id="sql" spellcheck="false"></textarea>
     <div class="row">
       <div style="flex:3"><label for="dsn">Connection (postgresql://… or sqlite:///path.db)</label><input type="text" id="dsn"></div>
@@ -61,25 +83,89 @@
 
   <div id="out"></div>
 </main>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const EXAMPLES = {
-  "Filter (Seq Scan)": "SELECT id, amount, created_at\nFROM orders\nWHERE status = 'refunded' AND created_at > now() - interval '90 days'",
-  "Filter + ORDER BY": "SELECT id, user_id, amount\nFROM orders\nWHERE status = 'pending'\nORDER BY created_at DESC\nLIMIT 50",
-  "Join": "SELECT u.email, o.amount\nFROM orders o\nJOIN users u ON u.id = o.user_id\nWHERE o.user_id BETWEEN 1000 AND 1100",
-  "Sort whole table": "SELECT id, amount FROM orders ORDER BY amount DESC",
-  "Aggregate by user": "SELECT user_id, count(*), sum(amount)\nFROM orders\nWHERE user_id = 4242\nGROUP BY user_id",
-};
-for (const [name, q] of Object.entries(EXAMPLES)) {
-  const b = document.createElement('button'); b.className = 'ghost'; b.textContent = name;
-  b.onclick = () => $('sql').value = q; $('examples').appendChild(b);
-}
-$('sql').value = EXAMPLES["Filter (Seq Scan)"];
-fetch('/api/config').then(r => r.json()).then(c => { $('dsn').value = c.default_dsn; if (!c.custom_dsn) $('dsn').disabled = true; });
 
-function tree(n, root) {
+const EXAMPLES = {
+  postgresql: {
+    "Filter (Seq Scan)": "SELECT id, amount, created_at\nFROM orders\nWHERE status = 'refunded' AND created_at > now() - interval '90 days'",
+    "Filter + ORDER BY": "SELECT id, user_id, amount\nFROM orders\nWHERE status = 'pending'\nORDER BY created_at DESC\nLIMIT 50",
+    "Join": "SELECT u.email, o.amount\nFROM orders o\nJOIN users u ON u.id = o.user_id\nWHERE o.user_id BETWEEN 1000 AND 1100",
+    "Sort whole table": "SELECT id, amount FROM orders ORDER BY amount DESC",
+    "Aggregate by user": "SELECT user_id, count(*), sum(amount)\nFROM orders\nWHERE user_id = 4242\nGROUP BY user_id",
+  },
+  sqlite: {
+    "Filter (full scan)": "SELECT id, amount, created_at\nFROM orders\nWHERE status = 'refunded' AND created_at > '2025-06-01'",
+    "Filter + ORDER BY": "SELECT id, user_id, amount\nFROM orders\nWHERE status = 'pending'\nORDER BY created_at DESC\nLIMIT 50",
+    "Join": "SELECT u.email, o.amount\nFROM orders o\nJOIN users u ON u.id = o.user_id\nWHERE o.user_id BETWEEN 1000 AND 1100",
+    "Sort whole table": "SELECT id, amount FROM orders ORDER BY amount DESC",
+  },
+};
+const dialectOf = dsn => /^sqlite:|\.(db|sqlite3?)$/.test(dsn.trim()) ? 'sqlite' : 'postgresql';
+
+let currentDialect = null;
+function loadExamples(force) {
+  const d = dialectOf($('dsn').value);
+  if (d === currentDialect && !force) return;
+  const first = currentDialect === null;
+  currentDialect = d;
+  $('examples').innerHTML = '';
+  for (const [name, q] of Object.entries(EXAMPLES[d])) {
+    const b = document.createElement('button'); b.className = 'ghost'; b.textContent = name;
+    b.onclick = () => $('sql').value = q; $('examples').appendChild(b);
+  }
+  if (first || Object.values(EXAMPLES.postgresql).includes($('sql').value) || Object.values(EXAMPLES.sqlite).includes($('sql').value))
+    $('sql').value = Object.values(EXAMPLES[d])[0];
+}
+
+// ---- schema browser
+let SCHEMA = null;
+function insertAtCursor(text) {
+  const t = $('sql'), s = t.selectionStart ?? t.value.length, e = t.selectionEnd ?? s;
+  t.value = t.value.slice(0, s) + text + t.value.slice(e);
+  t.focus(); t.selectionStart = t.selectionEnd = s + text.length;
+}
+const fmtRows = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+function renderSchema() {
+  const box = $('schema');
+  if (!SCHEMA) return;
+  const q = $('filter').value.trim().toLowerCase();
+  const html = SCHEMA.tables.map(t => {
+    const cols = t.columns.filter(c => !q || t.name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+    if (q && !cols.length) return '';
+    return `<details ${q ? 'open' : ''}><summary><span class="tn" data-ins="${esc(t.name)}">${esc(t.name)}</span>
+        <span class="cnt">~${fmtRows(t.rows)} rows</span></summary>
+      <ul>${cols.map(c => `<li data-ins="${esc(c.name)}"><span>${c.pk ? '<span class="pk">🔑</span> ' : ''}${esc(c.name)}</span><span class="ty">${esc(c.type)}</span></li>`).join('')}</ul>
+      ${t.indexes.length ? t.indexes.map(i => `<div class="idx" title="${esc(i.name)}">⚡ ${i.unique ? 'unique ' : ''}(${esc(i.columns)})</div>`).join('')
+                         : '<div class="none">no indexes</div>'}</details>`;
+  }).join('');
+  box.innerHTML = html || '<div class="msg">No tables found.</div>';
+  box.querySelectorAll('[data-ins]').forEach(el => el.onclick = ev => { ev.stopPropagation(); insertAtCursor(el.dataset.ins);
+    if (el.classList.contains('tn')) ev.preventDefault(); });
+}
+async function loadSchema() {
+  $('schema').innerHTML = '<div class="msg">Loading…</div>';
+  try {
+    const r = await fetch('/api/schema?dsn=' + encodeURIComponent($('dsn').value));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    SCHEMA = d; renderSchema();
+  } catch (e) { SCHEMA = null; $('schema').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
+}
+$('filter').oninput = renderSchema;
+$('refresh').onclick = loadSchema;
+$('dsn').onchange = () => { loadExamples(); loadSchema(); };
+
+fetch('/api/config').then(r => r.json()).then(c => {
+  $('dsn').value = c.default_dsn; if (!c.custom_dsn) $('dsn').disabled = true;
+  loadExamples(); loadSchema();
+});
+
+// ---- results
+function tree(n) {
   const cls = n.time_share >= .3 ? 'hot' : n.time_share >= .1 ? 'warm' : '';
   const label = n.node_type + (n.relation ? ` on ${n.relation}` + (n.alias && n.alias !== n.relation ? ` (${n.alias})` : '') : '');
   const timed = n.total_ms > 0;
@@ -89,6 +175,9 @@ function tree(n, root) {
     ${(n.details||[]).map(d => `<div class="det">${esc(d.label)}: <b>${esc(d.value)}</b></div>`).join('')}
     ${n.children.length ? `<ul class="tree">${n.children.map(c => tree(c)).join('')}</ul>` : ''}</li>`;
 }
+const helpBlock = h => !h ? '' : `<details class="help"><summary>Why is this slow? / what does it mean?</summary><dl>
+    <dt>What is it</dt><dd>${esc(h.what)}</dd><dt>Why it matters</dt><dd>${esc(h.why)}</dd>
+    <dt>How to fix</dt><dd>${esc(h.fix)}</dd><dt>Trade-offs</dt><dd>${esc(h.tradeoff)}</dd></dl></details>`;
 
 function render(r) {
   const s = r.summary, v = r.verification;
@@ -105,20 +194,21 @@ function render(r) {
   h += `<h2>Bottlenecks</h2>` + (r.findings.length ? r.findings.map(f => `
     <div class="panel finding ${f.severity}"><span class="badge ${f.severity}">${f.severity}</span><b>${esc(f.title)}</b>
       <p>${esc(f.detail)}</p>
-      ${f.suggestion ? `<pre class="sql">${esc(f.suggestion.sql)}</pre>` : ''}</div>`).join('')
+      ${f.suggestion ? `<pre class="sql">${esc(f.suggestion.sql)}</pre>` : ''}${helpBlock(f.help)}</div>`).join('')
     : `<div class="panel">No bottlenecks found 🎉</div>`);
   if (r.suggestions.length) h += `<h2>Suggested indexes</h2>` + r.suggestions.map((x, i) => `
     <div class="panel sugg" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center">
       <b>${esc(x.table)} (${esc(x.columns.join(', '))})</b><button class="ghost" data-copy="${i}">Copy</button></div>
       <pre class="sql">${esc(x.sql)}</pre><div class="why">${esc(x.reason)}</div></div>`).join('');
-  h += `<h2>Execution plan</h2><div class="panel"><ul class="tree root">${tree(r.plan, true)}</ul></div>`;
-  if (v) h += `<h2>Plan after indexes</h2><div class="panel"><ul class="tree root">${tree(v.plan_after, true)}</ul></div>`;
+  h += `<h2>Execution plan</h2><div class="panel"><ul class="tree root">${tree(r.plan)}</ul></div>`;
+  if (v) h += `<h2>Plan after indexes</h2><div class="panel"><ul class="tree root">${tree(v.plan_after)}</ul></div>`;
   $('out').innerHTML = h;
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
     navigator.clipboard.writeText(r.suggestions[b.dataset.copy].sql); b.textContent = 'Copied'; });
 }
 
-$('go').onclick = async () => {
+async function analyze() {
+  if ($('go').disabled) return;
   $('go').disabled = true; $('out').innerHTML = '<h2>Running EXPLAIN ANALYZE…</h2>';
   try {
     const res = await fetch('/api/analyze', { method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -129,7 +219,9 @@ $('go').onclick = async () => {
     render(data);
   } catch (e) { $('out').innerHTML = `<div class="panel err">${esc(e.message)}</div>`; }
   $('go').disabled = false;
-};
+}
+$('go').onclick = analyze;
+$('sql').addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') analyze(); });
 </script>
 </body>
 </html>
